@@ -67,7 +67,7 @@ Example Playbook
 ----------------
 
 ```yml
-- name: Test wg
+- name: Install and configure wireguard
   hosts: wireguard
   tags: install
   roles:
@@ -75,6 +75,21 @@ Example Playbook
 ```
 
 You can then run `ansible-playbook --ask-become-pass -i inventory.yml playbook.yml`. You need sudo permissions on the managed hosts, and `--ask-become-pass` will ask you for the sudo password on each host.
+
+Quick start if you never used ansible before
+--------------------------------------------
+
+First, install Ansible using `pipx install ansible` (other methods are detailed [in Ansible's documentation](https://docs.ansible.com/projects/ansible/latest/installation_guide/intro_installation.html#installing-and-upgrading-ansible)). Create a directory (e.g. `ansible-managed`), `cd` into it and clone this repo in a `wireguard` sub-directory. Copy the test playbook in the `ansible-managed` directory, then create and edit the inventory, before running `ansible-playbook` :
+
+```bash
+pipx install ansible
+mkdir ~/ansible-managed
+cd ~/ansible-managed
+git clone https://github.com/pcouy/ansible-wireguard.git wireguard # Or replace with git URL
+cp wireguard/tests/test.yml ./playbook.yml
+$EDITOR inventory.yml        # Add your hosts and wg network definitions, then save and close
+echo 'Carefully review your inventory then run `ansible-playbook -playbook --ask-become-pass -i inventory.yml playbook.yml` to apply'
+```
 
 License
 -------

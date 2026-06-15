@@ -1,6 +1,7 @@
 #SPDX-License-Identifier: MIT-0
 ---
-- hosts: localhost
-  remote_user: root
+- name: Install and configure wireguard
+  hosts: wireguard
+  tags: install
   roles:
-    - test_wg
+    - wireguard
