@@ -1,0 +1,24 @@
+- name: Get current route to server
+  local_action: ansible.builtin.shell
+  ignore_errors: true
+  when: ansible_host != 'localhost'
+  args:
+    cmd: "ip route get {{ lookup('community.general.dig', ansible_host) if ansible_host | ansible.utils.ipaddr == False else ansible_host }} | head -n 1 | grep -oP '\\S+ via \\S+? dev \\S+'"
+  register: current_route
+- name: Temp hardcode of current route
+  local_action: ansible.builtin.command
+  become: true
+  when: 
+    - current_route.stdout is defined
+    - current_route.stdout | length > 0
+  args:
+    cmd: "ip route add {{ current_route.stdout }}"
+- name: Remove temp hardcoded route
+  local_action: ansible.builtin.command
+  become: true
+  when: 
+    - current_route.stdout is defined
+    - current_route.stdout | length > 0
+  args:
+    cmd: "ip route del {{ current_route.stdout }}"
+

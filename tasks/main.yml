@@ -1,0 +1,126 @@
+#SPDX-License-Identifier: MIT-0
+---
+# tasks file for test_wg
+#
+- ansible.builtin.setup:
+  vars:
+    loop_nets: &loop_nets
+      loop: "{{ my_wg_networks.keys() }}"
+      loop_control:
+        loop_var: wgnet
+- name: Install wg-quick
+  become: true
+  when: ansible_facts["pkg_mgr"] == "apt"
+  ansible.builtin.apt:
+    name:
+      - wireguard
+      - wireguard-tools
+      - python3-netaddr
+    state: latest
+  tags: svc
+- name: "Promote defaults to facts for hostvars visibility"
+  <<: *loop_nets
+  vars:
+    thisnet: "{{ my_wg_networks[wgnet] }}"
+    default_varnames:  "{{ q('varnames', '^wg_') | reject('in', ['wg_nets', 'wg_networks']) }}"
+    my_wg_defaults: |
+      {{ dict(default_varnames | map('regex_replace', '^wg_', '') | list
+              | zip(q('vars', *default_varnames))
+      ) }}
+    mydict1: |
+      {{ my_wg_defaults | combine({'if': wgnet}) 
+          | combine(wg_networks[wgnet]) 
+          | combine(thisnet) 
+      }}
+    mydict: |
+      {{ mydict1 | combine({
+          'confpath': '/etc/wireguard/' + mydict1.if + '.conf',
+          'ip': '10.' + mydict1.netpart + '.' + mydict1.hostpart,
+          'ipv6': ('fd00:' + mydict1.ipv6_netpart + '::' + mydict1.ipv6_hostpart)
+                  if (mydict1.ipv6_netpart | default('') | length > 0 and mydict1.ipv6_hostpart | default('') | length > 0)
+                  else '',
+          'ipv6_subnet': ('fd00:' + mydict1.ipv6_netpart + '::/64')
+                  if (mydict1.ipv6_netpart | default('') | length > 0)
+                  else '',
+      }) }}
+  ansible.builtin.set_fact:
+    wg_nets: "{{ wg_nets | default({}) | combine({wgnet: mydict}) }}"
+- debug:
+    msg: |
+      {{wg_nets}}
+  tags: never,debug
+- name: Generate keypair
+  <<: *loop_nets
+  include_tasks: keypair.yml
+  vars:
+    thisnet: "{{ wg_nets[wgnet] }}"
+- name: Generate peer keypairs
+  <<: *loop_nets
+  include_tasks: client_keypairs.yml
+  vars:
+    thisnet: "{{ wg_nets[wgnet] }}"
+- debug:
+    msg: |
+      {{wg_nets}}
+  tags: never,debug
+- name: Apply new config become wrapper
+  become: true
+  vars:
+    thisnet: "{{ wg_nets[wgnet] }}"
+  block:
+    - name: Apply new config
+      <<: *loop_nets
+      include_tasks: stop_if_changed.yml
+- name: TEST Enable IPv4 forwarding for nat-enabled hosts
+  debug:
+    msg: "{{ wg_nets.values() | map(attribute='nat') is any }}"
+  tags: never,debug
+- name: Enable IPv4 forwarding for nat-enabled hosts
+  become: true
+  when: wg_nets.values() | map(attribute='nat') is any
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_forward
+    value: '1'
+    sysctl_set: true
+    state: present
+    reload: true
+  tags: svc
+- name: Enable IPv6 forwarding for nat-enabled hosts with IPv6
+  become: true
+  when: wg_nets.values() | map(attribute='nat') is any and wg_nets.values() | selectattr('ipv6_subnet', 'defined') | selectattr('ipv6_subnet') | list | length > 0
+  ansible.posix.sysctl:
+    name: net.ipv6.conf.all.forwarding
+    value: '1'
+    sysctl_set: true
+    state: present
+    reload: true
+  tags: svc
+- name: Enable IPv6 forwarding for nat-enabled hosts
+  become: true
+  when: wg_nets.values() | map(attribute='nat') is any
+  ansible.posix.sysctl:
+    name: net.ipv6.conf.all.forwarding
+    value: '1' 
+    sysctl_set: true
+    state: present
+    reload: true
+  tags: svc
+- name: Enable/disable interface autostart
+  <<: *loop_nets
+  become: true
+  ansible.builtin.service:
+    name: "wg-quick@{{ wg_nets[wgnet].if }}"
+    enabled: "{{ wg_nets[wgnet].enabled }}"
+  tags: svc
+- name: Wait for connection
+  ansible.builtin.wait_for_connection:
+    delay: 0
+    timeout: 30
+
+- name: Generate client configs locally
+  <<: *loop_nets
+  include_tasks: client_configs.yml
+  vars:
+    thisnet: "{{ wg_nets[wgnet] }}"
+- ansible.builtin.debug:
+    msg: "WG nets : {{wg_nets}}"

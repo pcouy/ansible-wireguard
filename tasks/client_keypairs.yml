@@ -1,0 +1,3 @@
+- name: Loop over peers
+  loop: "{{ thisnet.peers.items() }}"
+  include_tasks: client_keypair.yml

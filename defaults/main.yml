@@ -1,0 +1,33 @@
+#SPDX-License-Identifier: MIT-0
+---
+# Default variables for the wireguard role
+wg_netpart: "1.1"
+wg_hostpart: "100"
+wg_port: 40205
+wg_nat: false
+wg_exit: false
+wg_enabled: false
+wg_autostart: false
+wg_use_exit: false
+
+# IPv6 ULA addressing (fd00::/8 range). Set both to enable IPv6 on the interface.
+# Full address will be: fd00:{{ wg_ipv6_netpart }}::{{ wg_ipv6_hostpart }}
+wg_ipv6_netpart: ""
+wg_ipv6_hostpart: ""
+
+# Port-forwarding rules: list of dicts, each with:
+#   port: external port number
+#   peer_hostpart: the hostpart of the target peer (used to derive both IPv4 and IPv6 VPN IPs)
+#   proto: "tcp", "udp", or "both" (default: "both")
+# Only effective on exit/nat nodes. Example:
+#   wg_forwards:
+#     - { port: 8080, peer_hostpart: "102", proto: "both" }
+#     - { port: 25565, peer_hostpart: "102", proto: "tcp" }
+wg_forwards: []
+
+# Client config generation (opt-in)
+# When true, generates ready-to-deploy .conf files locally for each peer+network
+wg_generate_client_configs: false
+wg_client_config_dir: "./wireguard-clients"
+wg_client_dns: ""
+wg_client_keepalive: 25

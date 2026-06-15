@@ -1,0 +1,30 @@
+- name: Get or gen wg privkey
+  block:
+    - name: Get privkey from {{ thisnet.confpath }}
+      shell: grep PrivateKey '{{ thisnet.confpath }}' | sed -E 's/PrivateKey ?= ?(.*)$/\1/'
+      become: true
+      register: wg_genkey
+      changed_when: false
+    - assert:
+        that:
+          - wg_genkey.stdout is defined
+          - wg_genkey.stdout | length > 0
+    - tags: never,rekey
+      fail:
+  rescue:
+    - name: Generate new privkey
+      command: wg genkey
+      register: wg_genkey
+- name: Generate wg pubkey from privkey
+  shell: echo "{{ wg_genkey.stdout }}" | wg pubkey
+  register: wg_pubkey_cmd
+  changed_when: false
+- set_fact:
+    wg_nets: >-
+      {{ wg_nets | combine({
+        wgnet: wg_nets[wgnet] | combine({
+          'privkey': wg_genkey.stdout,
+          'pubkey': wg_pubkey_cmd.stdout,
+        })
+      }) }}
+

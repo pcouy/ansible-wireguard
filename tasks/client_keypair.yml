@@ -1,0 +1,37 @@
+- name: Get or gen wg privkey
+  block:
+    - name: Get privkey from {{ thisnet.client_config_dir }}
+      shell: grep PrivateKey '{{ thisnet.client_config_dir }}/{{ item[0] }}.conf' | sed -E 's/PrivateKey ?= ?(.*)$/\1/'
+      delegate_to: localhost
+      register: wg_genkey
+      changed_when: false
+    - assert:
+        that:
+          - wg_genkey.stdout is defined
+          - wg_genkey.stdout | length > 0
+    - tags: never,rekey
+      fail:
+  rescue:
+    - name: Generate new privkey
+      command: wg genkey
+      register: wg_genkey
+- name: Generate wg pubkey from privkey
+  shell: echo "{{ wg_genkey.stdout }}" | wg pubkey
+  register: wg_pubkey_cmd
+  changed_when: false
+- ansible.builtin.debug:
+    msg: "Peer : {{item[0]}} - Pubkey : {{ wg_pubkey_cmd.stdout }}"
+- set_fact:
+    wg_nets: >-
+      {{ wg_nets | combine({
+        wgnet: wg_nets[wgnet] | combine({
+          'peers': wg_nets[wgnet]['peers'] | combine({
+            item[0]: wg_nets[wgnet]['peers'][item[0]] | combine({
+              'privkey': wg_genkey.stdout,
+              'pubkey': wg_pubkey_cmd.stdout,
+            })
+          })
+        })
+      }) }}
+
+

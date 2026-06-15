@@ -1,0 +1,66 @@
+- name: Upload new config and store diff
+  diff: true
+  ansible.builtin.template:
+    dest: "{{ wg_nets[wgnet].confpath }}"
+    mode: '600'
+    src: wgX.conf
+  register: conf_result
+
+- name: Check if WireGuard interface is up
+  ansible.builtin.command: ip link show {{ wg_nets[wgnet].if }}
+  register: wg_status
+  ignore_errors: yes
+  changed_when: false
+
+- name: Extract and execute removed PreDown commands
+  ansible.builtin.shell: "{{ item | regex_replace('^PreDown\\s*=\\s*', '') | replace('%i', wg_nets[wgnet].if) }}"
+  loop: "{{ removed_predown_commands }}"
+  vars:
+    before_lines: "{{ conf_result.diff.0.before | default('') | split('\n') | select('match', '^PreDown\\s*=.*') | list }}"
+    after_lines: "{{ conf_result.diff.0.after | default('') | split('\n') | select('match', '^PreDown\\s*=.*') | list }}"
+    removed_predown_commands: "{{ before_lines | difference(after_lines) }}"
+  when: 
+    - conf_result.changed
+    - removed_predown_commands | length > 0
+    - wg_status.rc == 0
+
+- name: Stop interface if Address or AllowedIPs changed
+  ansible.builtin.service:
+    name: "wg-quick@{{ wg_nets[wgnet].if }}"
+    state: stopped
+  tags: svc
+  vars:
+    before_lines: "{{ conf_result.diff.0.before | default('') | split('\n') | select('match', '^Address\\s*=.*|^AllowedIPs\\s*=.*') | list }}"
+    after_lines: "{{ conf_result.diff.0.after | default('') | split('\n') | select('match', '^Address\\s*=.*|^AllowedIPs\\s*=.*') | list }}"
+    new_address: "{{ after_lines | difference(before_lines) }}"
+  when: 
+    - conf_result.changed
+    - new_address | length > 0
+
+- name: Reload running wg interfaces with changes
+  when: 
+    - wg_status.rc == 0
+    - conf_result.changed
+  ansible.builtin.service:
+    name: "wg-quick@{{ wg_nets[wgnet].if }}"
+    state: reloaded
+  tags: svc
+
+- name: Ensure interfaces with autostart are running
+  when: thisnet.autostart
+  ansible.builtin.service:
+    name: "wg-quick@{{ wg_nets[wgnet].if }}"
+    state: started
+  tags: svc
+
+- name: Extract and execute new PostUp commands
+  ansible.builtin.shell: "{{ item | regex_replace('^PostUp\\s*=\\s*', '') | replace('%i', wg_nets[wgnet].if) }}"
+  loop: "{{ added_postup_commands }}"
+  vars:
+    before_lines: "{{ conf_result.diff.0.before | default('') | split('\n') | select('match', '^PostUp\\s*=.*') | list }}"
+    after_lines: "{{ conf_result.diff.0.after | default('') | split('\n') | select('match', '^PostUp\\s*=.*') | list }}"
+    added_postup_commands: "{{ after_lines | difference(before_lines) }}"
+  when: 
+    - conf_result.changed
+    - added_postup_commands | length > 0
+    - wg_status.rc == 0 or wg_nets[wgnet].enabled

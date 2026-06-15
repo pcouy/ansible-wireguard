@@ -1,0 +1,26 @@
+#SPDX-License-Identifier: MIT-0
+---
+# Generate client WireGuard config files locally on the Ansible controller.
+# Runs once per host per wgnet. Finds the exit/nat server for this network
+# and renders a ready-to-deploy .conf file via delegate_to: localhost.
+
+- name: Ensure client config output directory exists
+  delegate_to: localhost
+  become: false
+  run_once: true
+  ansible.builtin.file:
+    path: "{{ wg_client_config_dir }}"
+    state: directory
+    mode: '0700'
+
+- name: Generate client config for {{ wgnet }}
+  delegate_to: localhost
+  become: false
+  loop: "{{ thisnet.peers.items() }}"
+  ansible.builtin.template:
+    src: client.conf
+    dest: "{{ wg_client_config_dir }}/{{ peer_name }}.conf"
+    mode: '0600'
+  vars:
+    peer_name: '{{ item[0] }}'
+    client: '{{ item[1] }}'
